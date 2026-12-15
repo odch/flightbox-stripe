@@ -82,6 +82,7 @@ type RTDBEvent struct {
 		Email            string `json:"email"`
 		Registration     string `json:"immatriculation"`
 		Method           string `json:"method"`
+		ReturnTo         string `json:"returnTo"`
 	} `json:"delta"`
 }
 
@@ -101,7 +102,7 @@ func cardPaymentsStripe(ctx context.Context, e event.Event) error {
 	if rtdbEvent.Delta.Method == "card" {
 		err = test.TerminalPayment(config, id, rtdbEvent.Delta.Amount, &rtdbEvent.Delta.Email, rtdbEvent.Delta.Registration)
 	} else {
-		err = test.CheckoutPayment(config, id, rtdbEvent.Delta.Amount, rtdbEvent.Delta.Email, rtdbEvent.Delta.Registration, rtdbEvent.Delta.ArrivalReference, rtdbEvent.Delta.RefNr)
+		err = test.CheckoutPayment(config, id, rtdbEvent.Delta.Amount, rtdbEvent.Delta.Email, rtdbEvent.Delta.Registration, rtdbEvent.Delta.ArrivalReference, rtdbEvent.Delta.RefNr, rtdbEvent.Delta.ReturnTo)
 	}
 	if err != nil {
 		log.Println(err)

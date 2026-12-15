@@ -1,0 +1,73 @@
+package test
+
+import "testing"
+
+func TestCheckoutReturnUrls(t *testing.T) {
+	config := &Config{
+		ReturnBaseUrl: "https://lsze-test.web.app",
+		AppReturnUrl:  "https://app.dev.flightbox.aero/movements/LSZE/{arrival}/landing-fee",
+	}
+	cases := []struct {
+		name, returnTo, success, cancel string
+		config                          *Config
+	}{
+		{"a payment started in the pilot app returns there", "app",
+			"https://app.dev.flightbox.aero/movements/LSZE/-Nabc_123/landing-fee?success=true",
+			"https://app.dev.flightbox.aero/movements/LSZE/-Nabc_123/landing-fee?cancel=true", config},
+		{"any other payment returns to the web app", "",
+			"https://lsze-test.web.app/#/arrival/-Nabc_123/payment?success=true",
+			"https://lsze-test.web.app/#/arrival/-Nabc_123/payment?cancel=true", config},
+		{"an unknown returnTo returns to the web app", "https://evil.example.com",
+			"https://lsze-test.web.app/#/arrival/-Nabc_123/payment?success=true",
+			"https://lsze-test.web.app/#/arrival/-Nabc_123/payment?cancel=true", config},
+		{"without APP_RETURN_URL the pilot app's payments return to the web app", "app",
+			"https://lsze-test.web.app/#/arrival/-Nabc_123/payment?success=true",
+			"https://lsze-test.web.app/#/arrival/-Nabc_123/payment?cancel=true",
+			&Config{ReturnBaseUrl: "https://lsze-test.web.app"}},
+	}
+	for _, c := range cases {
+		success, cancel := CheckoutReturnUrls(c.config, "-Nabc_123", c.returnTo)
+		if success != c.success || cancel != c.cancel {
+			t.Errorf("%s: got %q, %q; want %q, %q", c.name, success, cancel, c.success, c.cancel)
+		}
+	}
+}
+
+func TestCheckoutReturnUrlsEscapesTheKey(t *testing.T) {
+	config := &Config{AppReturnUrl: "https://app.example.com/movements/LSZE/{arrival}/landing-fee"}
+	success, _ := CheckoutReturnUrls(config, "a/b?c", "app")
+	if want := "https://app.example.com/movements/LSZE/a%2Fb%3Fc/landing-fee?success=true"; success != want {
+		t.Errorf("got %q, want %q", success, want)
+	}
+}
+
+func TestValidateAppReturnUrl(t *testing.T) {
+	valid := []string{
+		"",
+		"https://app.dev.flightbox.aero/movements/LSZE/{arrival}/landing-fee",
+		"https://app.flightbox.aero/movements/LSZM/{arrival}",
+	}
+	for _, value := range valid {
+		if err := ValidateAppReturnUrl(value); err != nil {
+			t.Errorf("%q: unexpected error %v", value, err)
+		}
+	}
+	invalid := []string{
+		"not_configured",
+		"http://app.dev.flightbox.aero/movements/LSZE/{arrival}/landing-fee",
+		"https://app.dev.flightbox.aero/movements/LSZE/landing-fee",
+		"https://app.dev.flightbox.aero/movements/{arrival}/{arrival}",
+		"https://app.dev.flightbox.aero/movements/LSZE/landing-fee?key={arrival}",
+		"https://app.dev.flightbox.aero/movements/LSZE/{arrival}?x=1",
+		"https://app.dev.flightbox.aero/movements/LSZE/{arrival}#top",
+		"https://app.dev.flightbox.aero/movements/LSZE/{arrival}?",
+		"https://user:pw@app.dev.flightbox.aero/movements/LSZE/{arrival}",
+		"https:///movements/LSZE/{arrival}",
+		"javascript:alert(1)//{arrival}",
+	}
+	for _, value := range invalid {
+		if err := ValidateAppReturnUrl(value); err == nil {
+			t.Errorf("%q: expected an error", value)
+		}
+	}
+}

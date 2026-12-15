@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/url"
+	"strings"
 
 	"github.com/stripe/stripe-go/v74"
 	"github.com/stripe/stripe-go/v74/checkout/session"
@@ -44,8 +46,27 @@ func TerminalPayment(config *Config, id string, amount int64, receiptEMail *stri
 	return nil
 }
 
-func CheckoutPayment(config *Config, id string, amount int64, receiptEMail string, registration string, arrivalReference string, refNr string) error {
+// ReturnToApp marks a card payment started in the pilot app (its
+// returnTo, written only by Flightbox's API for pilots of the pilot app).
+const ReturnToApp = "app"
+
+// CheckoutReturnUrls gives the pages Stripe sends the pilot to after the
+// checkout page, paid (success) or cancelled: for a payment started in
+// the pilot app (returnTo "app") the pilot app's page of the arrival,
+// where APP_RETURN_URL names it; otherwise this aerodrome's Flightbox web
+// app (RETURN_BASE_URL), as for a payment started there.
+func CheckoutReturnUrls(config *Config, arrivalReference string, returnTo string) (success string, cancel string) {
+	if returnTo == ReturnToApp && config.AppReturnUrl != "" {
+		page := strings.Replace(config.AppReturnUrl, ArrivalPlaceholder, url.PathEscape(arrivalReference), 1)
+		return page + "?success=true", page + "?cancel=true"
+	}
+	page := fmt.Sprintf("%s/#/arrival/%s/payment", config.ReturnBaseUrl, arrivalReference)
+	return page + "?success=true", page + "?cancel=true"
+}
+
+func CheckoutPayment(config *Config, id string, amount int64, receiptEMail string, registration string, arrivalReference string, refNr string, returnTo string) error {
 	stripe.Key = config.StripeSecret
+	successUrl, cancelUrl := CheckoutReturnUrls(config, arrivalReference, returnTo)
 
 	sessionParams := &stripe.CheckoutSessionParams{
 		LineItems: []*stripe.CheckoutSessionLineItemParams{
@@ -61,8 +82,8 @@ func CheckoutPayment(config *Config, id string, amount int64, receiptEMail strin
 			},
 		},
 		Mode:       stripe.String("payment"),
-		SuccessURL: stripe.String(fmt.Sprintf("%s/#/arrival/%s/payment?success=true", config.ReturnBaseUrl, arrivalReference)),
-		CancelURL:  stripe.String(fmt.Sprintf("%s/#/arrival/%s/payment?cancel=true", config.ReturnBaseUrl, arrivalReference)),
+		SuccessURL: stripe.String(successUrl),
+		CancelURL:  stripe.String(cancelUrl),
 		Params: stripe.Params{
 			Metadata: map[string]string{
 				"registration": registration,
