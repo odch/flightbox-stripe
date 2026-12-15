@@ -49,6 +49,7 @@ jobs:
             --runtime=go127 \
             --set-env-vars=STRIPE_SECRET=${{ secrets.STRIPE_SECRET }},\
           RETURN_BASE_URL=${{ vars.RETURN_BASE_URL }},\
+          APP_RETURN_URL=${{ vars.APP_RETURN_URL }},\
           TERMINAL_ID=${{ vars.TERMINAL_ID }},\
           FIREBASE_DATABASE_URL=${{ vars.FIREBASE_RTDB_URL }}
 
