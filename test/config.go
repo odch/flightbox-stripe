@@ -46,11 +46,27 @@ func LoadConfig() (*Config, error) {
 		log.Fatalf("unable to decode into struct, %v", err)
 	}
 
-	log.Println(config)
+	log.Println(config.Summary())
 	if err := ValidateAppReturnUrl(config.AppReturnUrl); err != nil {
 		return nil, err
 	}
 	return &config, nil
+}
+
+// Summary describes the configuration for the log: the URLs and the
+// terminal as they are, the Stripe and webhook secrets only whether
+// they are set. Never log the Config itself: it holds the secrets.
+func (c *Config) Summary() string {
+	return fmt.Sprintf("config: RETURN_BASE_URL=%s APP_RETURN_URL=%s WEBHOOK_URL=%s TERMINAL_ID=%s FIREBASE_DATABASE_URL=%s STRIPE_SECRET=%s WEBHOOK_SECRET=%s",
+		c.ReturnBaseUrl, c.AppReturnUrl, c.WebHookUrl, c.TerminalId, c.FirebaseDatabaseUrl,
+		setOrNot(c.StripeSecret), setOrNot(c.WebHookSecret))
+}
+
+func setOrNot(value string) string {
+	if value == "" || value == "not_configured" {
+		return "not set"
+	}
+	return "set"
 }
 
 // ArrivalPlaceholder stands for the arrival's key in APP_RETURN_URL.
