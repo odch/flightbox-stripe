@@ -31,7 +31,8 @@ func TerminalPayment(config *Config, id string, amount int64, receiptEMail *stri
 	if err != nil {
 		return err
 	}
-	log.Println(intentResult)
+	// Not the whole intent: it holds its client secret.
+	log.Printf("payment intent %s created (%s)", intentResult.ID, intentResult.Status)
 
 	paymentParams := &stripe.TerminalReaderProcessPaymentIntentParams{
 		PaymentIntent: stripe.String(intentResult.ID),
