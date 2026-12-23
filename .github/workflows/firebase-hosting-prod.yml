@@ -10,6 +10,7 @@ jobs:
     strategy:
       matrix:
         environment:
+          - lspl_prod
           - lszm_prod
           - lsze_prod
           - lszo_prod
