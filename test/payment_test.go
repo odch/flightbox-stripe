@@ -1,6 +1,11 @@
 package test
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+
+	"github.com/stripe/stripe-go/v74/form"
+)
 
 func TestCheckoutReturnUrls(t *testing.T) {
 	config := &Config{
@@ -69,5 +74,41 @@ func TestValidateAppReturnUrl(t *testing.T) {
 		if err := ValidateAppReturnUrl(value); err == nil {
 			t.Errorf("%q: expected an error", value)
 		}
+	}
+}
+
+func TestCheckoutSessionParams(t *testing.T) {
+	config := &Config{ReturnBaseUrl: "https://lspl-test.web.app"}
+	checkout := Checkout{
+		Id: "-Npay", Amount: 3000, Email: "pilot@example.com", Registration: "HBPIV",
+		ArrivalReference: "-Nabc_123", RefNr: "_123",
+	}
+	body := &form.Values{}
+	form.AppendTo(body, CheckoutSessionParams(config, checkout))
+	got := map[string][]string(body.ToValues())
+
+	common := map[string]string{
+		"mode":                                          "payment",
+		"line_items[0][price_data][currency]":           "chf",
+		"line_items[0][price_data][unit_amount]":        "3000",
+		"line_items[0][price_data][product_data][name]": "Landetaxe",
+		"line_items[0][quantity]":                       "1",
+		"customer_email":                                "pilot@example.com",
+		"success_url":                                   "https://lspl-test.web.app/#/arrival/-Nabc_123/payment?success=true",
+		"cancel_url":                                    "https://lspl-test.web.app/#/arrival/-Nabc_123/payment?cancel=true",
+		"payment_intent_data[receipt_email]":            "pilot@example.com",
+	}
+	for _, prefix := range []string{"metadata", "payment_intent_data[metadata]"} {
+		common[prefix+"[registration]"] = "HBPIV"
+		common[prefix+"[arrival]"] = "-Nabc_123"
+		common[prefix+"[refNr]"] = "_123"
+		common[prefix+"[external_id]"] = "-Npay"
+	}
+	want := map[string][]string{}
+	for key, value := range common {
+		want[key] = []string{value}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

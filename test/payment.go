@@ -65,16 +65,36 @@ func CheckoutReturnUrls(config *Config, arrivalReference string, returnTo string
 	return page + "?success=true", page + "?cancel=true"
 }
 
-func CheckoutPayment(config *Config, id string, amount int64, receiptEMail string, registration string, arrivalReference string, refNr string, returnTo string) error {
-	stripe.Key = config.StripeSecret
-	successUrl, cancelUrl := CheckoutReturnUrls(config, arrivalReference, returnTo)
+// Checkout is an online payment as Flightbox asks for it.
+type Checkout struct {
+	Id               string
+	Amount           int64 // cents
+	Email            string
+	Registration     string
+	ArrivalReference string
+	RefNr            string
+	ReturnTo         string
+}
 
-	sessionParams := &stripe.CheckoutSessionParams{
+// CheckoutSessionParams describes the checkout page of a payment. It
+// offers every payment method active in the Stripe account.
+func CheckoutSessionParams(config *Config, checkout Checkout) *stripe.CheckoutSessionParams {
+	successUrl, cancelUrl := CheckoutReturnUrls(config, checkout.ArrivalReference, checkout.ReturnTo)
+	metadata := func() map[string]string {
+		return map[string]string{
+			"registration": checkout.Registration,
+			"arrival":      checkout.ArrivalReference,
+			"refNr":        checkout.RefNr,
+			"external_id":  checkout.Id,
+		}
+	}
+
+	params := &stripe.CheckoutSessionParams{
 		LineItems: []*stripe.CheckoutSessionLineItemParams{
 			{
 				PriceData: &stripe.CheckoutSessionLineItemPriceDataParams{
 					Currency:   stripe.String(string(stripe.CurrencyCHF)),
-					UnitAmount: stripe.Int64(amount),
+					UnitAmount: stripe.Int64(checkout.Amount),
 					ProductData: &stripe.CheckoutSessionLineItemPriceDataProductDataParams{
 						Name: stripe.String("Landetaxe"),
 					},
@@ -82,30 +102,24 @@ func CheckoutPayment(config *Config, id string, amount int64, receiptEMail strin
 				Quantity: stripe.Int64(1),
 			},
 		},
-		Mode:       stripe.String("payment"),
-		SuccessURL: stripe.String(successUrl),
-		CancelURL:  stripe.String(cancelUrl),
-		Params: stripe.Params{
-			Metadata: map[string]string{
-				"registration": registration,
-				"arrival":      arrivalReference,
-				"refNr":        refNr,
-				"external_id":  id,
-			},
-		},
-		CustomerEmail: stripe.String(receiptEMail),
+		Mode:          stripe.String("payment"),
+		SuccessURL:    stripe.String(successUrl),
+		CancelURL:     stripe.String(cancelUrl),
+		Params:        stripe.Params{Metadata: metadata()},
+		CustomerEmail: stripe.String(checkout.Email),
 		PaymentIntentData: &stripe.CheckoutSessionPaymentIntentDataParams{
-			ReceiptEmail: stripe.String(receiptEMail),
-			Metadata: map[string]string{
-				"registration": registration,
-				"arrival":      arrivalReference,
-				"refNr":        refNr,
-				"external_id":  id,
-			},
+			ReceiptEmail: stripe.String(checkout.Email),
+			Metadata:     metadata(),
 		},
 	}
+	return params
+}
 
-	s, err := session.New(sessionParams)
+func CheckoutPayment(config *Config, checkout Checkout) error {
+	stripe.Key = config.StripeSecret
+	id := checkout.Id
+
+	s, err := session.New(CheckoutSessionParams(config, checkout))
 	if err != nil {
 		// Flightbox learns it at once instead of waiting for a checkout URL
 		// that never comes.
