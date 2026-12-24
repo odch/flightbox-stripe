@@ -102,7 +102,15 @@ func cardPaymentsStripe(ctx context.Context, e event.Event) error {
 	if rtdbEvent.Delta.Method == "card" {
 		err = test.TerminalPayment(config, id, rtdbEvent.Delta.Amount, &rtdbEvent.Delta.Email, rtdbEvent.Delta.Registration)
 	} else {
-		err = test.CheckoutPayment(config, id, rtdbEvent.Delta.Amount, rtdbEvent.Delta.Email, rtdbEvent.Delta.Registration, rtdbEvent.Delta.ArrivalReference, rtdbEvent.Delta.RefNr, rtdbEvent.Delta.ReturnTo)
+		err = test.CheckoutPayment(config, test.Checkout{
+			Id:               id,
+			Amount:           rtdbEvent.Delta.Amount,
+			Email:            rtdbEvent.Delta.Email,
+			Registration:     rtdbEvent.Delta.Registration,
+			ArrivalReference: rtdbEvent.Delta.ArrivalReference,
+			RefNr:            rtdbEvent.Delta.RefNr,
+			ReturnTo:         rtdbEvent.Delta.ReturnTo,
+		})
 	}
 	if err != nil {
 		log.Println(err)
