@@ -107,7 +107,10 @@ func CheckoutPayment(config *Config, id string, amount int64, receiptEMail strin
 
 	s, err := session.New(sessionParams)
 	if err != nil {
-		log.Fatalf("Failed to create Checkout session: %v\n", err)
+		// Flightbox learns it at once instead of waiting for a checkout URL
+		// that never comes.
+		UpdateStatus(config, context.TODO(), id, "failure")
+		return fmt.Errorf("create checkout session: %w", err)
 	}
 
 	fmt.Println("Checkout Session URL:", s.URL)
