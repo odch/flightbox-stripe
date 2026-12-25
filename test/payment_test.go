@@ -83,9 +83,12 @@ func TestCheckoutSessionParams(t *testing.T) {
 		Id: "-Npay", Amount: 3000, Email: "pilot@example.com", Registration: "HBPIV",
 		ArrivalReference: "-Nabc_123", RefNr: "_123",
 	}
-	body := &form.Values{}
-	form.AppendTo(body, CheckoutSessionParams(config, checkout))
-	got := map[string][]string(body.ToValues())
+	sent := func(types map[string]bool) map[string][]string {
+		checkout.PaymentMethodTypes = types
+		body := &form.Values{}
+		form.AppendTo(body, CheckoutSessionParams(config, checkout))
+		return body.ToValues()
+	}
 
 	common := map[string]string{
 		"mode":                                          "payment",
@@ -104,11 +107,31 @@ func TestCheckoutSessionParams(t *testing.T) {
 		common[prefix+"[refNr]"] = "_123"
 		common[prefix+"[external_id]"] = "-Npay"
 	}
-	want := map[string][]string{}
-	for key, value := range common {
-		want[key] = []string{value}
+	want := func(more map[string]string) map[string][]string {
+		values := map[string][]string{}
+		for _, part := range []map[string]string{common, more} {
+			for key, value := range part {
+				values[key] = []string{value}
+			}
+		}
+		return values
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
+
+	cases := []struct {
+		name  string
+		types map[string]bool
+		more  map[string]string
+	}{
+		{"every method of the account", nil, nil},
+		{"none named", map[string]bool{}, nil},
+		{"none offered", map[string]bool{"twint": false}, nil},
+		{"one method", map[string]bool{"twint": true}, map[string]string{"payment_method_types[0]": "twint"}},
+		{"several methods", map[string]bool{"twint": true, "paypal": true, "card": false},
+			map[string]string{"payment_method_types[0]": "paypal", "payment_method_types[1]": "twint"}},
+	}
+	for _, c := range cases {
+		if got, want := sent(c.types), want(c.more); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, want)
+		}
 	}
 }

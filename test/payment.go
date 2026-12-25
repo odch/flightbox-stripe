@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/stripe/stripe-go/v74"
@@ -74,10 +75,29 @@ type Checkout struct {
 	ArrivalReference string
 	RefNr            string
 	ReturnTo         string
+	// The payment methods the page offers, by Stripe's names (e.g. "twint"
+	// -> true). Empty: every method active in the Stripe account.
+	PaymentMethodTypes map[string]bool
 }
 
-// CheckoutSessionParams describes the checkout page of a payment. It
-// offers every payment method active in the Stripe account.
+// methodTypes gives the payment methods of the set in a fixed order, or
+// nil for none.
+func methodTypes(set map[string]bool) []*string {
+	var names []string
+	for name, offered := range set {
+		if offered {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sort.Strings(names)
+	return stripe.StringSlice(names)
+}
+
+// CheckoutSessionParams describes the checkout page of a payment. Which
+// payment methods it offers is up to Flightbox (PaymentMethodTypes).
 func CheckoutSessionParams(config *Config, checkout Checkout) *stripe.CheckoutSessionParams {
 	successUrl, cancelUrl := CheckoutReturnUrls(config, checkout.ArrivalReference, checkout.ReturnTo)
 	metadata := func() map[string]string {
@@ -102,11 +122,12 @@ func CheckoutSessionParams(config *Config, checkout Checkout) *stripe.CheckoutSe
 				Quantity: stripe.Int64(1),
 			},
 		},
-		Mode:          stripe.String("payment"),
-		SuccessURL:    stripe.String(successUrl),
-		CancelURL:     stripe.String(cancelUrl),
-		Params:        stripe.Params{Metadata: metadata()},
-		CustomerEmail: stripe.String(checkout.Email),
+		PaymentMethodTypes: methodTypes(checkout.PaymentMethodTypes),
+		Mode:               stripe.String("payment"),
+		SuccessURL:         stripe.String(successUrl),
+		CancelURL:          stripe.String(cancelUrl),
+		Params:             stripe.Params{Metadata: metadata()},
+		CustomerEmail:      stripe.String(checkout.Email),
 		PaymentIntentData: &stripe.CheckoutSessionPaymentIntentDataParams{
 			ReceiptEmail: stripe.String(checkout.Email),
 			Metadata:     metadata(),
@@ -121,8 +142,8 @@ func CheckoutPayment(config *Config, checkout Checkout) error {
 
 	s, err := session.New(CheckoutSessionParams(config, checkout))
 	if err != nil {
-		// Flightbox learns it at once instead of waiting for a checkout URL
-		// that never comes.
+		// E.g. a payment method not active in the account. Flightbox learns
+		// it at once instead of waiting for a checkout URL that never comes.
 		UpdateStatus(config, context.TODO(), id, "failure")
 		return fmt.Errorf("create checkout session: %w", err)
 	}
