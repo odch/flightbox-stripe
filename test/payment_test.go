@@ -1,9 +1,13 @@
 package test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
+	"github.com/stripe/stripe-go/v74"
 	"github.com/stripe/stripe-go/v74/form"
 )
 
@@ -83,10 +87,11 @@ func TestCheckoutSessionParams(t *testing.T) {
 		Id: "-Npay", Amount: 3000, Email: "pilot@example.com", Registration: "HBPIV",
 		ArrivalReference: "-Nabc_123", RefNr: "_123",
 	}
+	now := time.Unix(1700000000, 0)
 	sent := func(types map[string]bool) map[string][]string {
 		checkout.PaymentMethodTypes = types
 		body := &form.Values{}
-		form.AppendTo(body, CheckoutSessionParams(config, checkout))
+		form.AppendTo(body, CheckoutSessionParams(config, checkout, now))
 		return body.ToValues()
 	}
 
@@ -133,5 +138,42 @@ func TestCheckoutSessionParams(t *testing.T) {
 		if got, want := sent(c.types), want(c.more); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, want)
 		}
+	}
+	checkout.Kiosk = true
+	if got, want := sent(nil), want(map[string]string{"expires_at": "1700001860"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("kiosk: got %v, want %v", got, want)
+	}
+}
+
+func TestClearTerminal(t *testing.T) {
+	var paths []string
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		w.WriteHeader(status)
+		w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	previous := stripe.GetBackend(stripe.APIBackend)
+	defer stripe.SetBackend(stripe.APIBackend, previous)
+	stripe.SetBackend(stripe.APIBackend, stripe.GetBackendWithConfig(stripe.APIBackend, &stripe.BackendConfig{
+		URL: stripe.String(server.URL), MaxNetworkRetries: stripe.Int64(0),
+	}))
+
+	// An aerodrome without a terminal
+	clearTerminal(&Config{TerminalId: "not_configured"})
+	clearTerminal(&Config{})
+	if len(paths) != 0 {
+		t.Errorf("without a terminal: got %v, want no request", paths)
+	}
+
+	config := &Config{TerminalId: "tmr_1"}
+	clearTerminal(config)
+	// A terminal that cannot be cleared does not stop the online payment.
+	status = http.StatusBadRequest
+	clearTerminal(config)
+	want := "POST /v1/terminal/readers/tmr_1/cancel_action"
+	if len(paths) != 2 || paths[0] != want || paths[1] != want {
+		t.Errorf("got %v, want twice %q", paths, want)
 	}
 }

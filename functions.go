@@ -85,6 +85,8 @@ type RTDBEvent struct {
 		ReturnTo         string `json:"returnTo"`
 		// The payment methods to offer, as a set (type -> true)
 		PaymentMethodTypes map[string]bool `json:"paymentMethodTypes"`
+		// Started at the kiosk
+		Kiosk bool `json:"kiosk"`
 	} `json:"delta"`
 }
 
@@ -113,6 +115,7 @@ func cardPaymentsStripe(ctx context.Context, e event.Event) error {
 			RefNr:              rtdbEvent.Delta.RefNr,
 			ReturnTo:           rtdbEvent.Delta.ReturnTo,
 			PaymentMethodTypes: rtdbEvent.Delta.PaymentMethodTypes,
+			Kiosk:              rtdbEvent.Delta.Kiosk,
 		})
 	}
 	if err != nil {

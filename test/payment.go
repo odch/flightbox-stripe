@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/stripe/stripe-go/v74"
 	"github.com/stripe/stripe-go/v74/checkout/session"
@@ -66,6 +67,11 @@ func CheckoutReturnUrls(config *Config, arrivalReference string, returnTo string
 	return page + "?success=true", page + "?cancel=true"
 }
 
+// KioskSessionDuration is how long the checkout page of a kiosk stays open,
+// a little above the 30 minutes Stripe asks for at least: a page left
+// behind there cannot be paid hours later.
+const KioskSessionDuration = 31 * time.Minute
+
 // Checkout is an online payment as Flightbox asks for it.
 type Checkout struct {
 	Id               string
@@ -78,6 +84,7 @@ type Checkout struct {
 	// The payment methods the page offers, by Stripe's names (e.g. "twint"
 	// -> true). Empty: every method active in the Stripe account.
 	PaymentMethodTypes map[string]bool
+	Kiosk              bool
 }
 
 // methodTypes gives the payment methods of the set in a fixed order, or
@@ -98,7 +105,7 @@ func methodTypes(set map[string]bool) []*string {
 
 // CheckoutSessionParams describes the checkout page of a payment. Which
 // payment methods it offers is up to Flightbox (PaymentMethodTypes).
-func CheckoutSessionParams(config *Config, checkout Checkout) *stripe.CheckoutSessionParams {
+func CheckoutSessionParams(config *Config, checkout Checkout, now time.Time) *stripe.CheckoutSessionParams {
 	successUrl, cancelUrl := CheckoutReturnUrls(config, checkout.ArrivalReference, checkout.ReturnTo)
 	metadata := func() map[string]string {
 		return map[string]string{
@@ -133,14 +140,33 @@ func CheckoutSessionParams(config *Config, checkout Checkout) *stripe.CheckoutSe
 			Metadata:     metadata(),
 		},
 	}
+	if checkout.Kiosk {
+		params.ExpiresAt = stripe.Int64(now.Add(KioskSessionDuration).Unix())
+	}
 	return params
+}
+
+// clearTerminal ends what the card terminal, if there is one, still asks
+// for: a pilot who gave up a card payment and then pays online must not be
+// charged twice. Best effort, as the online payment works without it.
+func clearTerminal(config *Config) {
+	if setOrNot(config.TerminalId) != "set" {
+		return
+	}
+	if _, err := reader.CancelAction(config.TerminalId, &stripe.TerminalReaderCancelActionParams{}); err != nil {
+		log.Printf("could not clear the terminal: %v", err)
+	}
 }
 
 func CheckoutPayment(config *Config, checkout Checkout) error {
 	stripe.Key = config.StripeSecret
 	id := checkout.Id
 
-	s, err := session.New(CheckoutSessionParams(config, checkout))
+	if checkout.Kiosk {
+		clearTerminal(config)
+	}
+
+	s, err := session.New(CheckoutSessionParams(config, checkout, time.Now()))
 	if err != nil {
 		// E.g. a payment method not active in the account. Flightbox learns
 		// it at once instead of waiting for a checkout URL that never comes.
